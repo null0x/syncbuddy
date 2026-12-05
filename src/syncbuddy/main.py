@@ -12,20 +12,20 @@ Version:  1.0
 """
 
 from syncbuddy.sync.sync import sync_locations
-from syncbuddy.utils import init, clean_up
+from syncbuddy.utils import init
 
 def main():
 
-	# 1. Init SyncBuddy
-	config, args = init()
+	try:
+		config, args = init()
 
-	if config != None and args != None:
+		if config is None or args is None:
+			return 1
 
-		# 2. Synchronize locations
-		sync_locations(config, args)
-
-		# 3. Clean up
-		clean_up(config)
+		return 0 if sync_locations(config, args) else 1
+	except (KeyboardInterrupt, EOFError):
+		print("\n\nInterrupted by user. Aborting.")
+		return 130
 	
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

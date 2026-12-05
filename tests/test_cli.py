@@ -1,16 +1,24 @@
-# tests/test_cli.py
-
 from unittest.mock import patch
-from src.parser import get_sync_arguments
 
-@patch("sys.argv", ["prog", "--src", "local", "--dst", "remote", "--config", "test_config"])
-def test_minimal_required_arguments():
-    args = get_sync_arguments()
-    assert args.get("src_location") == "local"
-    assert args.get("dst_location") == "remote"
-    assert args.get("src_path") == None
-    assert args.get("dst_path") == None
-    assert args.get("config_file") == "test_config"
-    assert args.get("dry_run") == False
-    assert args.get("remove_remote_files") == False
-    
+from syncbuddy.main import main
+from syncbuddy.parser import get_sync_arguments
+
+
+def test_minimal_required_arguments(tmp_path):
+    config = tmp_path / "config.yaml"
+    config.touch()
+    with patch("sys.argv", ["prog", "--src", "local", "--dst", "remote", "--config", str(config)]):
+        args = get_sync_arguments()
+
+    assert args is not None
+    assert args["src"] == "local"
+    assert args["dst"] == "remote"
+    assert args["config_file"] == str(config)
+    assert not args["dry_run"]
+    assert not args["remove_remote_files"]
+
+
+def test_main_returns_failure_for_unsuccessful_sync():
+    with patch("syncbuddy.main.init", return_value=({}, {})), \
+         patch("syncbuddy.main.sync_locations", return_value=False):
+        assert main() == 1

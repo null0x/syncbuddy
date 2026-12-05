@@ -1,4 +1,3 @@
-import os
 import shutil
 
 from syncbuddy.log import logger
@@ -51,8 +50,8 @@ def get_locations(config, args):
 		
 	# Check if the user provided src and dst locations through cli
 	if args["src"] != None and args["dst"] != None:
-		src_location, src_path = args["src"].split(":") if ":" in args["src"] else (args["src"], None)
-		dst_location, dst_path = args["dst"].split(":") if ":" in args["dst"] else (args["dst"], None)
+		src_location, src_path = args["src"].split(":", 1) if ":" in args["src"] else (args["src"], None)
+		dst_location, dst_path = args["dst"].split(":", 1) if ":" in args["dst"] else (args["dst"], None)
 
 		if src_location == dst_location:
 			print("Source and destination location must not be equal.")
@@ -71,7 +70,7 @@ def get_locations(config, args):
 
 		if len(location_keys) < 2:
 			print("You need at least two locations to choose from.")
-			return None, None
+			return False
 		
 
 		src_location = choose_option("Select your source location:", location_keys)
@@ -135,6 +134,8 @@ def init():
 
 	# Apply pick mode if selected
 	config = check_pick_mode(config, args)
+	if config is None:
+		return None, None
 
 	return config, args
 
@@ -172,6 +173,13 @@ def assemble_base_ssh_cmd(ssh_info):
 		A list representing the SSH command (e.g., ['ssh', '-p', '22', 'user@host']),
 		or None if required fields are missing.
 	"""
+	alias = ssh_info.get("host")
+	if alias:
+		ssh_cmd = ["ssh"]
+		if Globals.ENFORCE_IPV4:
+			ssh_cmd.append("-4")
+		return ssh_cmd + [alias]
+
 	user = ssh_info.get("username")
 	host = ssh_info.get("hostname")
 	port = ssh_info.get("port")
@@ -194,29 +202,14 @@ def assemble_base_ssh_cmd(ssh_info):
 
 	return ssh_cmd
 
-def clean_up(config):
-	"""
-    Remove the temporary directory used for GPG operations after synchronization.
+def ssh_target(ssh_info):
+	"""Return the ssh destination: an ~/.ssh/config alias or user@hostname."""
+	if ssh_info.get("host"):
+		return ssh_info["host"]
+	user = ssh_info.get("username")
+	host = ssh_info.get("hostname")
+	return f"{user}@{host}" if user and host else None
 
-    This function checks if a temporary directory is configured under `config["gpg"]["tmp_dir"]`.
-    If it exists on the file system, it attempts to delete it recursively. Any failure to remove
-    the directory is logged as a warning.
-
-    Parameters:
-        config (dict): Configuration dictionary that may contain a "gpg" section with a "tmp_dir" path.
-
-    Logs:
-        - A debug message if the temporary directory is successfully removed.
-        - A warning message if removal fails due to an exception.
-    """
-	tmp_dir = config["gpg"].get("tmp_dir")
-	if tmp_dir and os.path.exists(tmp_dir):
-		try:
-			shutil.rmtree(tmp_dir)
-			logger.debug(f"Temporary directory {tmp_dir} removed.")
-		except Exception as e:
-			logger.warning(f"Failed to remove temporary directory {tmp_dir}: {e}")
-			
 
 def print_welcome_banner(args):
     banner = fr"""

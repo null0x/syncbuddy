@@ -33,6 +33,9 @@ class SyncJob:
     excludes: List[str]
     ssh: Optional[dict] = None
     encryption_mode : EncryptionMode = EncryptionMode.FILE
+    decrypt_paths: Optional[List[str]] = None
+    source_excludes: Optional[List[str]] = None
+    encrypted_source: bool = False
 
     def is_remote(self) -> bool:
         return self.ssh is not None

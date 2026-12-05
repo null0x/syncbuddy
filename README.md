@@ -34,27 +34,23 @@ Alternatively, you can use our install.sh script to install SyncBuddy globally o
 The usage of **SyncBuddy** is easy and straightforward:
 
 ```python
-syncbuddy [--src=<source-location>] [--dst=<destination-location>] [--dry] [--remove] [--config] [--match] [--yes]
+syncbuddy [--src=<source-location>] [--dst=<destination-location>] [--dry] [--remove] [--config] [--yes]
 ```
 
 Before running SyncBuddy, you must define one or more locations in your configuration file. These locations can be used as both source and destination targets. If `--src` and `--dst` are not provided, SyncBuddy will prompt you to select them interactively from your configured locations.
 
-The optional `dry` parameter indicates a test run which is helpful if you are unsure of how `rsync` will move data. The `remove` argument is also passed to `rsync` indicating to delete those files at the destination location that no longer exist at the source location. The `config` parameter enables the user to specify a configuration file with a custom name.
+The optional `dry` parameter previews changes without creating destinations, encrypting, or decrypting files. Encrypted jobs and jobs whose destination does not exist are listed but cannot be previewed by rsync. The `remove` argument is also passed to `rsync` indicating to delete those files at the destination location that no longer exist at the source location. The `config` parameter enables the user to specify a configuration file with a custom name.
 
 
-### Directory Matching
+### Dataset Matching
 
-SyncBuddy provides two methods for assigning destination directories to source directories:
-
--  **Automatic Matching (default):** Directories are matched in the order they appear in the configuration file. The first source directory syncs with the first destination directory, the second with the second, and so forth.
-
--  **Manual Matching:** By using the `--match` flag, SyncBuddy prompts the user to manually pair source and destination directories. This allows selective syncing of specific directories without changing the configuration file.
+Each dataset maps location names to paths. SyncBuddy pairs paths belonging to the same dataset; their order is irrelevant. Datasets without a path at the selected source are skipped. If a dataset has a source path but no destination path, SyncBuddy stops before executing any jobs. Select the jobs to run at the confirmation prompt, or use `--yes` to select all jobs.
 
 
 
 ### Pick Mode
 
-Pick mode enables quick transmission of a specific file or directory, either to the directory provided in the configuration or to another user-defined directory. To use Pick Mode, append a *relative path* to the source or destination location using a colon (`:`). The path must be *relative* to the location’s root directory as defined in the configuration.
+Pick mode enables quick transmission of a specific file or directory without using the configured datasets. Append a *relative path* to both the source and destination location using a colon (`:`). Both paths must be relative to their location's root directory.
 
 
 The following command transfers the directory `this/is_a/path` from the `<source-location>` to `copy/data/here` inside the `<destination-location>`:
@@ -69,13 +65,13 @@ If the `--encrypt` flag is provided, SyncBuddy will encrypt the source directory
 If the source path ends with `.crypt`, SyncBuddy assumes the data is encrypted. If the destination location is marked as trusted in the configuration, SyncBuddy will automatically decrypt the data:
 
 ```python
-syncbuddy --src=<source-location>:this/is_an/encrypted/directory.syncbuddy --dst=<destination-location>:copy/data/here 
+syncbuddy --src=<source-location>:this/is_an/encrypted/file.crypt --dst=<destination-location>:copy/data/here
 ```
 
 
 ## Configuration
 
-SyncBuddy is configured via a `config.yaml`. This file defines *locations* - each representing either a source or a destination in the synchronization process. If necessary, the user can provide the path to a  file with a custom name using the command line argument `--config`.
+SyncBuddy is configured via a `config.yaml`. Version 2 defines locations and named datasets. The old location-based `dirs` format is no longer supported. Use `--config` to specify another configuration file.
 
 
 ### Trusted vs. Untrusted Locations
@@ -83,31 +79,33 @@ Data is not **encrypted** when transferred between **trusted** locations (though
 
 In contrast, an **untrusted** location could be a remote server or storage system you do not control. When transferring to an untrusted location, **sensitive data** will be automatically encrypted.
 
-### Location Structure
+### Locations and Datasets
 
-Each location includes
+Each location has an absolute `root`, an explicit `trusted` boolean, and optionally `ssh` connection settings. Its mapping key is its name.
 
-- `name`: A unique identifer
-- `root_dir`: The base directory of that location
-- `trusted`: Boolean indicating trust level
-- `dirs`: A list of relative directories to sync from `root_dir`
+Each dataset has a `paths` mapping from location names to paths relative to their roots. Dataset paths cannot contain wildcards or `..`. Optional dataset settings apply at every location:
 
-Each directory (`dirs`) entry supports the following fields:
-- `path`: The relative path to be synchronized
-- `sensitive`: Marks the entire directory sensitive
-- `exclude_folders` (*optional*): Subdirectories or files to exclude from synchronization
-- `sensitive_folders`(*optional*): Subdirectories within a non-sensitive directory that should still be encrypted
-- `encryption_mode`(*optional*): Determines whether to encrypt the entire directory or each file individually. 
+- `sensitive: true` marks the entire dataset sensitive.
+- `sensitive_paths` lists literal relative paths inside a non-sensitive dataset that are sensitive. It cannot be combined with `sensitive: true`.
+- `exclude` lists rsync exclusion patterns relative to the dataset root.
+- `encryption` is `file` (default) or `directory`.
 
-**Note**: If a directory is marked as `sensitive: true`, the `sensitive_folders`setting is ignored - everything inside will be treated as sensitive. SyncBuddy does not allow synchronization of directories with mixed sensitivity, as this may lead to security leaks.
+Exclusions apply only outside sensitive paths. A sensitive path is synchronized in full, even if a wildcard exclusion would match something inside it. Explicit exclusions inside or overlapping a sensitive path are rejected; a fully sensitive dataset cannot have exclusions. SyncBuddy validates configuration fields, paths, location references, and types before planning a sync.
 
 ### Remote Locations
 
-If the location is remote, an `ssh` block must be provided, specifying: `username` (SSH login user), `hostname` (Address of the remote machine), `port`: SSH port (default it 22).
+If the location is remote, an `ssh` block must be provided. Either reference a host alias from `~/.ssh/config` (user, port and identity key come from there):
+
+```yaml
+ssh:
+  host: storagebox-private
+```
+
+or specify `username` (SSH login user), `hostname` (address of the remote machine) and optionally `port` (default 22). `host` cannot be combined with these fields.
 
 ### Encryption Mode
 
-SyncBuddy supports two encryption modes, configurable via the encryption_mode field:
+SyncBuddy supports two encryption modes, configurable via the dataset's `encryption` field:
 
   1. *directory:* Encrypts the entire directory as a single archive. This hides both the directory structure and all filenames. However, accessing a single file requires decrypting the entire archiv
   2. *file:* Encrypts each file individually. This allows selective updates and retrieval of specific files. However, the directory structure and filenames remain visible. This is the **default mode**.
@@ -115,47 +113,48 @@ SyncBuddy supports two encryption modes, configurable via the encryption_mode fi
 ### Example Configuration
 
 ```yaml
-locations:
-  sample-source:
-    name: sample-source
-    root_dir: /home/user/personal_files
-    trusted: true
-    dirs:
-      - path: pictures/vacation_2025
-        sensitive: false
-        exclude_folders:
-          - AllPictures.zip
-          - Videos/Large/Stuff
-      - path: documents/thesis
-        sensitive: false
-        exclude_folders:
-          - "*/.git/"
-      - path: documents/letters
-        sensitive: false
-        encryption_mode: directory # vs. file
-        sensitive_folders:
-          - family
+version: 2
 
-  sample-destination:
-    name: sample-remote-destination
-    root_dir: /home/remote-user
+locations:
+  laptop:
+    root: /home/user/personal_files
+    trusted: true
+
+  backup:
+    root: /home/remote-user
     trusted: false
-    dirs:
-      - path: pictures/vacation/2025
-        sensitive: false
-      - path: documents/latex/thesis
-        sensitive: true
-      - path: documents/my_letters
     ssh:
       username: remote-user
       hostname: remote-user.my-remote-storage.com
       port: 23
 
+datasets:
+  pictures:
+    paths:
+      laptop: pictures/vacation_2025
+      backup: pictures/vacation/2025
+    exclude:
+      - Videos/Large/Stuff
+
+  documents:
+    paths:
+      laptop: documents
+      backup: documents
+    sensitive_paths:
+      - letters/family
+    encryption: directory
+
+  finances:
+    paths:
+      laptop: finances
+      backup: finances
+    sensitive: true
+    encryption: file
+
 gpg:
   recipient: my_email@address.com
   tmp_dir: /tmp/SyncBuddy
-
- ``` 
+```
 
 ### GPG
 
@@ -169,7 +168,7 @@ gpg:
   tmp_dir: /tmp/sync
 ```
 
-The `recipient` field specifies the GPG identity (public key) to use for encryption. `tmp_dir` defines the temporary directory where SyncBuddy stores intermediate data during encryption and decryption. This directory is deleted when SyncBuddy terminates.
+The `recipient` field specifies the GPG identity (public key) to use for encryption. `tmp_dir` defines the parent directory for intermediate encryption data. SyncBuddy creates a private per-run subdirectory and removes it when the run finishes; existing contents of `tmp_dir` are not removed. An interrupted or forcibly terminated process can leave intermediate files behind.
 
 ## License
 This project is licensed under the MIT License – see the [LICENSE](LICENSE) file for details.

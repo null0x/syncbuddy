@@ -19,7 +19,7 @@ def decrypt_dir(ciphertext: Path, remove_top_level_dir=False) -> bool:
 
     Behavior:
         - Decrypts the given ciphertext file using GPG.
-        - Deletes the ciphertext file after successful decryption.
+        - Deletes the ciphertext file after successful decryption and extraction.
         - If the decrypted file ends with `Globals.ARCHIVE_ENDING`, extracts its contents.
         - Deletes the decrypted archive after successful extraction.
     """
@@ -35,7 +35,6 @@ def decrypt_dir(ciphertext: Path, remove_top_level_dir=False) -> bool:
             ["gpg", "--decrypt", "--output", str(out_file), str(ciphertext)],
             check=True
         )
-        ciphertext.unlink(missing_ok=True)
     except subprocess.CalledProcessError:
         logger.error(f"Failed to decrypt \"{ciphertext}\".")
         return False
@@ -58,5 +57,6 @@ def decrypt_dir(ciphertext: Path, remove_top_level_dir=False) -> bool:
             logger.error(f"Failed to unpack \"{out_file}\".")
             return False
 
+    ciphertext.unlink(missing_ok=True)
     logger.debug(f"Successfully decrypted and extracted: {ciphertext}")
     return True

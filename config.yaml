@@ -1,71 +1,71 @@
+version: 2
+
 locations:
   work-laptop:
-    name: lenovo
-    root_dir: /home/dominik/
+    root: /home/dominik/
     trusted: true
-    dirs:
-      - path: Uni
-        exclude_folders:
-           - Code/ASOA/Configuration/other/database_backup_architecture_tool/backups/db/
-           - Projekte/UNICARagil/Dokumente/00_CONFLUENCE_EXPORT.zip
-           - "*/.git/"
-      - path: Documents/Bewerbungsunterlagen
-        sensitive_folders:
-         - Zeugnisse
-         - Arbeitszeugnis
-      - path: Ectonix
-        sensitive_folders:
-        - Nextcloud/Vertraulich
-      - path: Code
-      - path: Desktop
-     
+
   external-hard-drive:
-    name: toshiba
-    root_dir: /media/veracrypt1
+    root: /media/veracrypt1
     trusted: true
-    dirs:
-       - path: Arbeit/Uni
-       - path: Arbeit/Bewerbungsunterlagen
-         sensitive_folders:
-         - Zeugnisse
-         - Arbeitszeugnis
-       - path: Arbeit/Ectonix
-       - path: Arbeit/Code
-       - path: Arbeit/Desktop
-       - path: Privat
-         sensitive_folders:
-         - Dokumente/Freiberuflich
-         - Dokumente/Gesundheit
-         - Dokumente/Lohn
-         - Dokumente/Steuer
-         - Dokumente/Finanzen
 
   remote-storagebox:
-    name: storagebox
-    root_dir: /home
+    root: /home
     trusted: false
-    dirs:
-      - path: Arbeit/Uni
-      - path: Arbeit/Bewerbungsunterlagen
-        sensitive_folders:
-        - Zeugnisse
-        - Arbeitszeugnis
-      - path: Arbeit/Ectonix
-      - path: Arbeit/Code
-      - path: Arbeit/Desktop
-      - path: Privat
-        sensitive_folders:
-        - Dokumente/Freiberuflich
-        - Dokumente/Gesundheit
-        - Dokumente/Lohn
-        - Dokumente/Steuer
-        - Dokumente/Finanzen/
     ssh:
-     username: u425201
-     hostname: u425201.your-storagebox.de
-     port: 23
+      host: storagebox-private   # alias from ~/.ssh/config
+
+datasets:
+  university:
+    paths:
+      work-laptop: Uni
+      external-hard-drive: Arbeit/Uni
+      remote-storagebox: Arbeit/Uni
+    exclude:
+      - Code/ASOA/Configuration/other/database_backup_architecture_tool/backups/db/
+      - Projekte/UNICARagil/Dokumente/00_CONFLUENCE_EXPORT.zip
+      - "*/.git/"
+
+  applications:
+    paths:
+      work-laptop: Documents/Bewerbungsunterlagen
+      external-hard-drive: Arbeit/Bewerbungsunterlagen
+      remote-storagebox: Arbeit/Bewerbungsunterlagen
+    sensitive_paths:
+      - Zeugnisse
+      - Arbeitszeugnis
+
+  ectonix:
+    paths:
+      work-laptop: Ectonix
+      external-hard-drive: Arbeit/Ectonix
+      remote-storagebox: Arbeit/Ectonix
+    sensitive_paths:
+      - Nextcloud/Vertraulich
+
+  code:
+    paths:
+      work-laptop: Code
+      external-hard-drive: Arbeit/Code
+      remote-storagebox: Arbeit/Code
+
+  desktop:
+    paths:
+      work-laptop: Desktop
+      external-hard-drive: Arbeit/Desktop
+      remote-storagebox: Arbeit/Desktop
+
+  private:
+    paths:
+      external-hard-drive: Privat
+      remote-storagebox: Privat
+    sensitive_paths:
+      - Dokumente/Freiberuflich
+      - Dokumente/Gesundheit
+      - Dokumente/Lohn
+      - Dokumente/Steuer
+      - Dokumente/Finanzen
 
 gpg:
   recipient: dominik.puellen@uni-passau.de
   tmp_dir: /tmp/synbuddy
-

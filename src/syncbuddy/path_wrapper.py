@@ -7,7 +7,7 @@ import subprocess
 import shlex
 
 from syncbuddy.log import logger
-from syncbuddy.utils import assemble_base_ssh_cmd
+from syncbuddy.utils import assemble_base_ssh_cmd, ssh_target
 from syncbuddy.security.encryption_mode import EncryptionMode
 
 class MyPath:
@@ -24,8 +24,16 @@ class MyPath:
         self.ssh_info = ssh_info
 
     def is_dir(self) -> bool:
-        # TODO Extend for remote path
-        return self.abs_path.is_dir() if self.ssh_info is None else False
+        if self.ssh_info is None:
+            return self.abs_path.is_dir()
+        check_cmd = assemble_base_ssh_cmd(self.ssh_info)
+        if check_cmd is None:
+            return False
+        check_cmd += [f"test -d {shlex.quote(str(self.abs_path))}"]
+        result = subprocess.run(check_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        if result.returncode not in (0, 1):
+            raise OSError(f"Failed to check remote directory {self}: {result.stderr.strip()}")
+        return result.returncode == 0
 
     def get_abs_path(self) -> Path:
         return self.abs_path
@@ -42,10 +50,9 @@ class MyPath:
         if self.ssh_info == None:
             return self.get_abs_path().as_posix()
         
-        user = self.ssh_info.get("username")
-        host = self.ssh_info.get("hostname")
-        if user and host:
-            return f"{user}@{host}:{str(self.get_abs_path())}"
+        target = ssh_target(self.ssh_info)
+        if target:
+            return f"{target}:{str(self.get_abs_path())}"
         return None
 
     def exists(self) -> bool:
@@ -69,7 +76,7 @@ class MyPath:
                 self.abs_path.mkdir(parents=True, exist_ok=True)
                 return True
             except OSError as e:
-                print(f"Failed to create local directory {self.abs_path}: {e}")
+                logger.error(f"Failed to create local directory {self.abs_path}: {e}")
                 return False
             
         else:
@@ -83,7 +90,7 @@ class MyPath:
                 logger.debug(f"Successfully created remote directory '{self.abs_path}'.")
                 return True
             else:
-                logger.debug(f"Failed to create remote directory: {result.stderr.strip()}")
+                logger.error(f"Failed to create remote directory {self}: {result.stderr.strip()}")
                 return False
 
 
@@ -122,10 +129,9 @@ class DirectoryWrapper():
         if self.ssh_info == None:
             return str(self.root_path)
         
-        username = self.ssh_info["username"]
-        hostname = self.ssh_info["hostname"]
-        if username and hostname:
-            return f"{username}@{hostname}:{self.root_path}"
+        target = ssh_target(self.ssh_info)
+        if target:
+            return f"{target}:{self.root_path}"
         
     def is_remote(self):
         return self.ssh_info != None  

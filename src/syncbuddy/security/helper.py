@@ -3,7 +3,7 @@ from syncbuddy.log import logger
 from syncbuddy.path_wrapper import DirectoryWrapper
 
 
-def check_security(src : DirectoryWrapper, dst_trusted : bool) -> tuple[bool, bool]:
+def check_security(src : DirectoryWrapper, dst_trusted : bool, src_trusted : bool) -> tuple[bool, bool]:
     """
     Determines whether encryption or decryption should be applied based on sensitivity
     and trust level of the source and destination.
@@ -16,10 +16,12 @@ def check_security(src : DirectoryWrapper, dst_trusted : bool) -> tuple[bool, bo
     src_path = src.get_dir_path()
 
     ## Encrypt source if unencrypted sensitive data is moved to an untrusted location.
-    encrypt = src.is_sensitive and not dst_trusted and not src_path.has_suffix(Globals.CIPHERTEXT_ENDING)
+    encrypt = src.is_sensitive and src_trusted and not dst_trusted and not src_path.has_suffix(Globals.CIPHERTEXT_ENDING)
 
     ## Decrypt if sensitive data is moved to a trusted location
-    decrypt = src.is_sensitive and dst_trusted 
+    decrypt = src.is_sensitive and dst_trusted and (
+        not src_trusted or src_path.has_suffix(Globals.CIPHERTEXT_ENDING)
+    )
 
     ## Consistency check
     if encrypt and decrypt:

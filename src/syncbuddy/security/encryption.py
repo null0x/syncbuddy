@@ -2,6 +2,7 @@ import subprocess
 import os
 
 from pathlib import Path
+from typing import Optional
 from syncbuddy.globals import Globals
 from syncbuddy.log import logger
 from syncbuddy.security.encryption_mode import EncryptionMode
@@ -17,7 +18,7 @@ def encrypt_file(config, file_to_encrypt : Path, out_file : Path):
         gpg_recipient = config["gpg"]["recipient"]
     except (KeyError, IndexError) as e:
         logger.error(f"Invalid configuration: {e}")
-        return None
+        return False
 
 
     gpg_cmd = [
@@ -29,12 +30,10 @@ def encrypt_file(config, file_to_encrypt : Path, out_file : Path):
 
     try:
         subprocess.run(gpg_cmd, check=True)
-    except subprocess.CalledProcessError as e:
+    except (subprocess.CalledProcessError, OSError) as e:
         logger.error(f"GPG encryption failed: {e}")
-        return None
-    except Exception as e:
-        logger.error(f"Unexpected error while encrypting archive: {e}")
-        return None
+        return False
+    return True
 
 def _encrypt_as_archive(config, input_dir, excludes, output_dir):
     """
@@ -76,7 +75,8 @@ def _encrypt_as_archive(config, input_dir, excludes, output_dir):
         logger.error(f"Unexpected error during archiving: {e}")
         return None
 
-    encrypt_file(config, archive_path, ciphertext_path)
+    if not encrypt_file(config, archive_path, ciphertext_path):
+        return None
 
     if not ciphertext_path.exists():
         logger.error(f"Encryption succeeded but ciphertext not found: {ciphertext_path}")
@@ -107,22 +107,32 @@ def _encrypt_files_individually(config, input_dir : Path, output_dir : Path):
     if input_dir.is_file():
         input_file_path = input_dir
         output_file_path = (output_dir / input_dir.name).with_suffix(input_dir.suffix + Globals.CIPHERTEXT_ENDING)
-        encrypt_file(config, input_file_path, output_file_path)
-        return output_file_path
+        return output_file_path if encrypt_file(config, input_file_path, output_file_path) else None
     
-    # Otherwise, walk through the entire directory
-    for root, _, files in os.walk(input_dir):
-        for file in files:
-            input_file_path = Path(root) / file
-            relative_path = input_file_path.relative_to(input_dir)
-            output_file_path = (output_dir / relative_path).with_suffix(relative_path.suffix + Globals.CIPHERTEXT_ENDING)
-            output_file_path.parent.mkdir(parents=True, exist_ok=True)
-            encrypt_file(config, input_file_path, output_file_path)
+    if not input_dir.is_dir():
+        logger.error(f"Source directory does not exist or is inaccessible: {input_dir}")
+        return None
+
+    def raise_walk_error(error):
+        raise error
+
+    try:
+        for root, _, files in os.walk(input_dir, onerror=raise_walk_error):
+            for file in files:
+                input_file_path = Path(root) / file
+                relative_path = input_file_path.relative_to(input_dir)
+                output_file_path = (output_dir / relative_path).with_suffix(relative_path.suffix + Globals.CIPHERTEXT_ENDING)
+                output_file_path.parent.mkdir(parents=True, exist_ok=True)
+                if not encrypt_file(config, input_file_path, output_file_path):
+                    return None
+    except OSError as e:
+        logger.error(f"Failed to read or encrypt source directory {input_dir}: {e}")
+        return None
 
     return output_dir
 
 
-def encrypt_srcdir(config, job) -> Path:
+def encrypt_srcdir(config, job) -> Optional[Path]:
     """
     Encrypts the source directory of the provided job in one of two modes:
     - DIRECTORY: Archive the whole directory and encrypt the archive.
@@ -149,8 +159,11 @@ def encrypt_srcdir(config, job) -> Path:
     
     # Specify output directory
     input_dir = dir_to_encrypt.get_abs_path()
+    if enc_mode == EncryptionMode.DIRECTORY and input_dir == input_dir.parent:
+        logger.error("Encrypting a filesystem root as an archive is not supported.")
+        return None
     tmp_input_dir = input_dir.parent  if input_dir.is_file() else input_dir
-    relative_dir = Path(*tmp_input_dir.parts[1:])
+    relative_dir = Path(*tmp_input_dir.resolve().parts[1:])
     output_dir = Path(tmp_dir) / relative_dir
     output_dir.mkdir(parents=True, exist_ok=True)
 
