@@ -71,7 +71,9 @@ syncbuddy --src=<source-location>:this/is_an/encrypted/file.crypt --dst=<destina
 
 ## Configuration
 
-SyncBuddy is configured via a `config.yaml`. Version 2 defines locations and named datasets. The old location-based `dirs` format is no longer supported. Use `--config` to specify another configuration file.
+SyncBuddy is configured via a `config.yaml`. To get started, copy `config.example.yaml` to `config.yaml` and replace the example paths, SSH host alias, and GPG recipient with your own settings. The repository's `config.yaml` is ignored by Git to keep local settings out of future commits.
+
+SyncBuddy searches for `config.yaml` in the current directory, `~/.config/syncbuddy`, and `/etc/syncbuddy`, in that order. Use `--config` to specify another configuration file. Version 2 defines locations and named datasets; the old location-based `dirs` format is no longer supported.
 
 
 ### Trusted vs. Untrusted Locations

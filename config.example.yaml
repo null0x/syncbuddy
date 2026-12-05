@@ -1,0 +1,38 @@
+version: 2
+
+locations:
+  laptop:
+    root: /home/user
+    trusted: true
+
+  external-drive:
+    root: /media/backup
+    trusted: true
+
+  remote-backup:
+    root: /home/backup
+    trusted: false
+    ssh:
+      host: backup-server
+
+datasets:
+  documents:
+    paths:
+      laptop: Documents
+      external-drive: Documents
+      remote-backup: Documents
+    sensitive_paths:
+      - Private
+    exclude:
+      - "*/.git/"
+    encryption: file
+
+  pictures:
+    paths:
+      laptop: Pictures
+      external-drive: Pictures
+      remote-backup: Pictures
+
+gpg:
+  recipient: user@example.com
+  tmp_dir: /tmp/syncbuddy
