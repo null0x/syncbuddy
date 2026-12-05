@@ -2,6 +2,8 @@ from pathlib import Path
 import subprocess
 from unittest.mock import patch
 
+import pytest
+
 from syncbuddy.path_wrapper import DirectoryWrapper, MyPath
 from syncbuddy.security.decryption import decrypt_dir
 from syncbuddy.security.encryption import _encrypt_files_individually
@@ -172,6 +174,66 @@ def test_failed_archive_extraction_preserves_ciphertext(tmp_path):
         assert not decrypt_dir(ciphertext)
 
     assert ciphertext.read_bytes() == b"ciphertext"
+
+
+@pytest.mark.parametrize("already_exists", [False, True])
+def test_failed_decryption_cleans_only_new_ciphertext(tmp_path, already_exists):
+    source = tmp_path / "source" / "finance.xlsm.crypt"
+    source.parent.mkdir()
+    source.write_bytes(b"ciphertext")
+    destination = tmp_path / "destination"
+    destination.mkdir()
+    ciphertext = destination / source.name
+    unrelated = destination / "unrelated.crypt"
+    unrelated.write_bytes(b"keep")
+    if already_exists:
+        ciphertext.write_bytes(b"ciphertext")
+    job = make_job(source, destination, decrypt=True)
+    real_run = subprocess.run
+
+    def run(command, *args, **kwargs):
+        if command[0] == "gpg":
+            raise subprocess.CalledProcessError(1, command)
+        return real_run(command, *args, **kwargs)
+
+    with patch("syncbuddy.security.decryption.subprocess.run", side_effect=run):
+        assert not execute_sync_jobs({}, {}, [job])
+
+    assert ciphertext.exists() is already_exists
+    assert unrelated.read_bytes() == b"keep"
+
+
+def test_failed_decryption_reports_cleanup_failure(tmp_path, caplog):
+    source = tmp_path / "source" / "finance.xlsm.crypt"
+    source.parent.mkdir()
+    source.write_bytes(b"ciphertext")
+    destination = tmp_path / "destination"
+    job = make_job(source, destination, decrypt=True)
+    real_run = subprocess.run
+
+    def run(command, *args, **kwargs):
+        if command[0] == "gpg":
+            raise subprocess.CalledProcessError(1, command)
+        return real_run(command, *args, **kwargs)
+
+    with patch("syncbuddy.security.decryption.subprocess.run", side_effect=run), \
+         patch.object(Path, "unlink", side_effect=PermissionError("permission denied")):
+        assert not execute_sync_jobs({}, {}, [job])
+
+    assert (destination / source.name).exists()
+    assert "Failed to remove ciphertext" in caplog.text
+
+
+def test_interrupted_decryption_cleans_new_ciphertext(tmp_path):
+    source = tmp_path / "source" / "finance.xlsm.crypt"
+    source.parent.mkdir()
+    source.write_bytes(b"ciphertext")
+    destination = tmp_path / "destination"
+    job = make_job(source, destination, decrypt=True)
+    with patch("syncbuddy.sync.sync.decrypt_dir", side_effect=KeyboardInterrupt):
+        with pytest.raises(KeyboardInterrupt):
+            execute_sync_jobs({}, {}, [job])
+    assert not (destination / source.name).exists()
 
 
 def test_real_rsync_dry_run_does_not_write_or_delete(tmp_path):

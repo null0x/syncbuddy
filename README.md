@@ -170,5 +170,7 @@ gpg:
 
 The `recipient` field specifies the GPG identity (public key) to use for encryption. `tmp_dir` defines the parent directory for intermediate encryption data. SyncBuddy creates a private per-run subdirectory and removes it when the run finishes; existing contents of `tmp_dir` are not removed. An interrupted or forcibly terminated process can leave intermediate files behind.
 
+If decryption fails, SyncBuddy removes the failed ciphertext if it was newly transferred during that run. Ciphertext already present at the destination before the run is retained on failure.
+
 ## License
 This project is licensed under the MIT License – see the [LICENSE](LICENSE) file for details.

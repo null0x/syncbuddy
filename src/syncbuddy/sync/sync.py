@@ -245,6 +245,10 @@ def _execute_sync_jobs(config, args, sync_jobs: list[SyncJob]) -> bool:
 		rsync_cmd += [raw_src_path, raw_dst_path]
 		logger.debug(rsync_cmd)
 
+		existing_ciphertexts = set()
+		if job.decrypt and not args.get("dry_run"):
+			existing_ciphertexts = set(job.dst.get_abs_path().rglob(f"*{Globals.CIPHERTEXT_ENDING}"))
+
 		try:
 			subprocess.run(rsync_cmd, check=True)
 		except (subprocess.CalledProcessError, OSError) as e:
@@ -273,7 +277,16 @@ def _execute_sync_jobs(config, args, sync_jobs: list[SyncJob]) -> bool:
 							gpg_files.append(ciphertext)
 
 			for ciphertext in gpg_files:
-				if not decrypt_dir(ciphertext, strip_outer_dir if job.decrypt_paths is None else False):
+				decrypted = False
+				try:
+					decrypted = decrypt_dir(ciphertext, strip_outer_dir if job.decrypt_paths is None else False)
+				finally:
+					if not decrypted and ciphertext not in existing_ciphertexts:
+						try:
+							ciphertext.unlink(missing_ok=True)
+						except OSError as e:
+							logger.error(f"Failed to remove ciphertext {ciphertext}: {e}")
+				if not decrypted:
 					num_errors+=1
 		
 	return num_errors == 0

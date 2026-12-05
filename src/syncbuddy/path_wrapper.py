@@ -3,6 +3,7 @@ from typing import Optional
 
 import os
 import glob
+import stat
 import subprocess
 import shlex
 
@@ -28,12 +29,16 @@ class MyPath:
             return self.abs_path.is_dir()
         check_cmd = assemble_base_ssh_cmd(self.ssh_info)
         if check_cmd is None:
-            return False
-        check_cmd += [f"test -d {shlex.quote(str(self.abs_path))}"]
+            raise OSError(f"Invalid SSH configuration for {self.abs_path}")
+        check_cmd += [f"stat -L -c %f {shlex.quote(str(self.abs_path))}"]
         result = subprocess.run(check_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-        if result.returncode not in (0, 1):
+        if result.returncode != 0:
             raise OSError(f"Failed to check remote directory {self}: {result.stderr.strip()}")
-        return result.returncode == 0
+        try:
+            mode = int(result.stdout.strip(), 16)
+        except ValueError as e:
+            raise OSError(f"Invalid remote file mode for {self}: {result.stdout.strip()!r}") from e
+        return stat.S_ISDIR(mode)
 
     def get_abs_path(self) -> Path:
         return self.abs_path

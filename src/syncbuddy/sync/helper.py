@@ -79,7 +79,7 @@ def _sensitive_job(src_dir, dst_dir, sens_dir, src_trusted, dst_trusted) -> Opti
 		archive_path = relative.with_suffix(Globals.ARCHIVE_ENDING + Globals.CIPHERTEXT_ENDING)
 		source = MyPath(src_dir.root_path.sys_root, src_dir.root_path.pth_root, str(archive_path), src_dir.ssh_info)
 		is_directory = False
-	elif encrypted_source and not sens_dir.is_dir():
+	elif encrypted_source and (not sens_dir.exists() or not sens_dir.is_dir()):
 		ciphertext_path = str(relative) + Globals.CIPHERTEXT_ENDING
 		source = MyPath(src_dir.root_path.sys_root, src_dir.root_path.pth_root, ciphertext_path, src_dir.ssh_info)
 		is_directory = False

@@ -1,5 +1,6 @@
 from copy import deepcopy
 from pathlib import Path
+import shlex
 import subprocess
 import sys
 from types import SimpleNamespace
@@ -309,6 +310,54 @@ def test_remote_directory_probe_reports_ssh_failure():
     with patch("syncbuddy.path_wrapper.subprocess.run", return_value=SimpleNamespace(returncode=255, stderr="connection failed")):
         with pytest.raises(OSError, match="connection failed"):
             path.is_dir()
+
+
+@pytest.mark.parametrize(("mode", "expected"), [("41ed", True), ("81b4", False)])
+def test_remote_directory_probe_uses_stat(mode, expected):
+    path = MyPath("/remote", "folder with spaces", ssh_info={"host": "storagebox"})
+    result = SimpleNamespace(returncode=0, stdout=mode + "\n", stderr="")
+    with patch("syncbuddy.path_wrapper.subprocess.run", return_value=result) as run:
+        assert path.is_dir() is expected
+    assert run.call_args.args[0][-1] == "stat -L -c %f '/remote/folder with spaces'"
+
+
+def test_remote_directory_probe_rejects_invalid_mode():
+    path = MyPath("/remote", "folder", ssh_info={"host": "storagebox"})
+    with patch("syncbuddy.path_wrapper.subprocess.run",
+               return_value=SimpleNamespace(returncode=0, stdout="unexpected", stderr="")):
+        with pytest.raises(OSError, match="Invalid remote file mode"):
+            path.is_dir()
+
+
+def test_pick_restores_remote_encrypted_file_with_restricted_shell(config, tmp_path):
+    source = tmp_path / "source" / "finance.xlsm.crypt"
+    source.write_bytes(b"encrypted")
+    config["locations"]["source"].update(trusted=False, ssh={"host": "storagebox"})
+    config["locations"]["destination"]["trusted"] = True
+    pick_args = args(src_path="finance.xlsm.crypt", dst_path="restore", encrypt_src=False)
+    config = check_pick_mode(config, pick_args)
+    real_run = subprocess.run
+
+    def run(command, *args, **kwargs):
+        if command[0] == "ssh":
+            remote_command = shlex.split(command[-1])
+            assert remote_command[0] == "stat"
+            path = Path(remote_command[-1])
+            if not path.exists():
+                return subprocess.CompletedProcess(command, 1, "", "missing")
+            return subprocess.CompletedProcess(command, 0, f"{path.stat().st_mode:x}\n", "")
+        if command[0] == "rsync":
+            local_command = command.copy()
+            local_command[-2] = local_command[-2].split(":", 1)[1]
+            return real_run(local_command, *args, **kwargs)
+        if command[0] == "gpg":
+            Path(command[command.index("--output") + 1]).write_bytes(b"decrypted")
+            return subprocess.CompletedProcess(command, 0)
+        return real_run(command, *args, **kwargs)
+
+    with patch("subprocess.run", side_effect=run):
+        assert sync_locations(config, pick_args)
+    assert (tmp_path / "destination" / "restore" / "finance.xlsm").read_bytes() == b"decrypted"
 
 
 def test_sensitive_single_file_round_trip_with_exclusions(config, tmp_path):
